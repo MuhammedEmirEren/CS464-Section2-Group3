@@ -1,0 +1,13 @@
+# Python environment and caches
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Downloaded data and generated artifacts
+/data/raw/
+/data/processed/
+/outputs/
+
+# Local environment variables
+.env
