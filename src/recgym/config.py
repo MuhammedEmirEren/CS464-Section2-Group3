@@ -23,6 +23,25 @@ def _sample_count(seconds, rate, name):
     return count
 
 
+def _validate_random_window(split):
+    settings = split.get("random_window")
+    if not isinstance(settings, dict) or set(settings) != {"fractions", "overlap_policy"}:
+        raise ValueError("random_window must contain fractions and overlap_policy.")
+    fractions = settings["fractions"]
+    if not isinstance(fractions, dict) or set(fractions) != set(PARTITIONS):
+        raise ValueError("Random-window fractions must contain train, validation, and test.")
+    if any(
+        type(value) not in (int, float) or not math.isfinite(value) or not 0 < value < 1
+        for value in fractions.values()
+    ):
+        raise ValueError("Random-window fractions must be finite numbers between 0 and 1.")
+    if not math.isclose(sum(fractions.values()), 1.0, rel_tol=0, abs_tol=1e-9):
+        raise ValueError("Random-window fractions must sum to 1.")
+    if type(split["seed"]) is not int or not 0 <= split["seed"] < 2**32:
+        raise ValueError("split.seed must be an integer between 0 and 2**32 - 1.")
+    if settings["overlap_policy"] != "reject":
+        raise ValueError("The random-window comparison requires non-overlapping windows.")
+
 def load_config(path=None):
     """Read YAML; resolve paths from the repository root and validate settings."""
     path = ROOT / "configs" / "baseline.yaml" if path is None else Path(path)
@@ -40,6 +59,8 @@ def load_config(path=None):
         raise ValueError("Configuration must contain exactly: data, window, split.")
     for section, expected in fields.items():
         values = config[section]
+        if section == "split" and isinstance(values, dict) and "random_window" in values:
+            expected = expected | {"random_window"}
         if not isinstance(values, dict) or set(values) != expected:
             raise ValueError(f"{section} must contain exactly: {', '.join(sorted(expected))}.")
 
@@ -69,8 +90,8 @@ def load_config(path=None):
     if window["incomplete_policy"] != "drop":
         raise ValueError("Only dropping incomplete windows is supported.")
 
-    if split["protocol"] != "subject_independent":
-        raise ValueError("Only the subject_independent protocol is configured at this stage.")
+    if split["protocol"] not in ("subject_independent", "random_window"):
+        raise ValueError("split.protocol must be subject_independent or random_window.")
     if type(split["seed"]) is not int or not 0 <= split["seed"] < 2**32:
         raise ValueError("split.seed must be an integer between 0 and 2**32 - 1.")
     subjects = split["subjects"]
@@ -82,6 +103,11 @@ def load_config(path=None):
     ids = [value for name in PARTITIONS for value in subjects[name]]
     if len(ids) != 10 or set(ids) != set(range(1, 11)):
         raise ValueError("Assign each RecGym participant (1-10) to exactly one partition.")
+
+    if "random_window" in split or split["protocol"] == "random_window":
+        _validate_random_window(split)
+    if split["protocol"] == "random_window" and window["stride_samples"] < window["length_samples"]:
+        raise ValueError("Random-window splitting requires stride >= duration to avoid shared samples.")
 
     data["path"] = str((ROOT / data["path"]).resolve())
     return config

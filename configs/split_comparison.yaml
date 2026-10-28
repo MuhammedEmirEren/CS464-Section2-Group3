@@ -1,0 +1,27 @@
+# Paired split comparison: keep these window settings for both protocols.
+# Change only split.protocol to subject_independent for the participant split.
+data:
+  path: data/raw/RecGym.csv
+  sample_rate_hz: 20
+  position: wrist
+  channels: [A_x, A_y, A_z, G_x, G_y, G_z, C_1]
+
+window:
+  duration_seconds: 4
+  stride_seconds: 4
+  label_policy: homogeneous_runs
+  incomplete_policy: drop
+
+split:
+  protocol: random_window
+  seed: 42
+  subjects:
+    train: [1, 2, 3, 4, 5, 6]
+    validation: [7, 8]
+    test: [9, 10]
+  random_window:
+    fractions:
+      train: 0.6
+      validation: 0.2
+      test: 0.2
+    overlap_policy: reject
