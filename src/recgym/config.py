@@ -1,6 +1,7 @@
 """Load the shared RecGym experiment settings."""
 
 import math
+from copy import deepcopy
 from pathlib import Path
 
 import yaml
@@ -42,14 +43,12 @@ def _validate_random_window(split):
     if settings["overlap_policy"] != "reject":
         raise ValueError("The random-window comparison requires non-overlapping windows.")
 
-def load_config(path=None):
-    """Read YAML; resolve paths from the repository root and validate settings."""
-    path = ROOT / "configs" / "baseline.yaml" if path is None else Path(path)
-    if not path.is_absolute():
-        path = ROOT / path
-    with path.open(encoding="utf-8") as handle:
-        config = yaml.safe_load(handle)
-
+def validate_config(config):
+    """Validate a copy, resolving paths and recomputing derived sample counts."""
+    config = deepcopy(config)
+    if isinstance(config, dict) and isinstance(config.get("window"), dict):
+        config["window"].pop("length_samples", None)
+        config["window"].pop("stride_samples", None)
     fields = {
         "data": {"path", "sample_rate_hz", "position", "channels"},
         "window": {"duration_seconds", "stride_seconds", "label_policy", "incomplete_policy"},
@@ -111,3 +110,14 @@ def load_config(path=None):
 
     data["path"] = str((ROOT / data["path"]).resolve())
     return config
+
+
+def load_config(path=None):
+    """Load a YAML path or validate a configuration dictionary."""
+    if isinstance(path, dict):
+        return validate_config(path)
+    path = ROOT / "configs" / "baseline.yaml" if path is None else Path(path)
+    if not path.is_absolute():
+        path = ROOT / path
+    with path.open(encoding="utf-8") as handle:
+        return validate_config(yaml.safe_load(handle))
