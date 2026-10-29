@@ -1,0 +1,23 @@
+# Sensor/window settings follow the feasibility notebook; participant split is 6/2/2.
+# Paths are relative to the repository root.
+data:
+  path: data/raw/RecGym.csv
+  sample_rate_hz: 20
+  position: wrist
+  channels: [A_x, A_y, A_z, G_x, G_y, G_z, C_1]
+
+window:
+  duration_seconds: 4
+  stride_seconds: 2
+  # Restart at every label change, including transitions to or from Null.
+  label_policy: homogeneous_runs
+  incomplete_policy: drop
+
+split:
+  protocol: subject_independent
+  # Reserved for stochastic operations; these participant IDs are fixed.
+  seed: 42
+  subjects:
+    train: [1, 2, 3, 4, 5, 6]
+    validation: [7, 8]
+    test: [9, 10]
