@@ -73,3 +73,27 @@ def _select_signals(
             added_magnitudes.add(magnitude_name)
 
     return np.stack(kept_arrays, axis=2), kept_names
+
+
+def _extract_time_features(
+    signals: np.ndarray, names: list[str]
+) -> tuple[np.ndarray, list[str]]:
+    mean = np.mean(signals, axis=1)
+    rms = np.sqrt(np.mean(signals**2, axis=1))
+    std = np.std(signals, axis=1, ddof=0)
+    median = np.median(signals, axis=1)
+    q25 = np.percentile(signals, 25, axis=1)
+    q75 = np.percentile(signals, 75, axis=1)
+    iqr = q75 - q25
+    peak_to_peak = np.ptp(signals, axis=1)
+
+    features = np.stack(
+        (mean, rms, std, median, iqr, peak_to_peak), axis=-1
+    ).reshape(signals.shape[0], len(names) * len(_TIME_FEATURES))
+    feature_names = [
+        f"{channel}__{feature}"
+        for channel in names
+        for feature in _TIME_FEATURES
+    ]
+    return features, feature_names
+
