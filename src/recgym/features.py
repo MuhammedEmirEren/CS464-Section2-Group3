@@ -97,3 +97,50 @@ def _extract_time_features(
     ]
     return features, feature_names
 
+
+def _extract_frequency_features(
+    signals: np.ndarray, names: list[str], sample_rate_hz: float
+) -> tuple[np.ndarray, list[str]]:
+    n_windows, n_samples, n_signals = signals.shape
+    centered = signals - np.mean(signals, axis=1, keepdims=True)
+
+    spectrum = np.fft.rfft(centered, axis=1)[:, 1:, :]
+    power = np.abs(spectrum) ** 2
+    freqs_hz = np.fft.rfftfreq(n_samples, d=1.0 / sample_rate_hz)[1:]
+
+    dominant_hz = np.zeros((n_windows, n_signals), dtype=np.float64)
+    entropy = np.zeros((n_windows, n_signals), dtype=np.float64)
+    n_frequency_bins = power.shape[1]
+
+    if n_frequency_bins > 0:
+        total_power = power.sum(axis=1)  # (N, S)
+        has_power = total_power > 0
+
+        peak_index = np.argmax(power, axis=1)  # (N, S)
+        dominant_hz = np.where(has_power, freqs_hz[peak_index], 0.0)
+
+        p = np.divide(
+            power,
+            total_power[:, None, :],
+            out=np.zeros_like(power),
+            where=has_power[:, None, :],
+        )
+        log_p = np.zeros_like(p)
+        np.log(p, out=log_p, where=p > 0)
+        entropy = -np.sum(p * log_p, axis=1)
+
+        if n_frequency_bins > 1:
+            entropy /= np.log(n_frequency_bins)
+        else:
+            entropy[:] = 0.0
+        entropy = np.clip(entropy, 0.0, 1.0)
+
+    features = np.stack((dominant_hz, entropy), axis=-1).reshape(
+        n_windows, len(names) * len(_FREQ_FEATURES)
+    )
+    feature_names = [
+        f"{channel}__{feature}"
+        for channel in names
+        for feature in _FREQ_FEATURES
+    ]
+    return features, feature_names
