@@ -144,3 +144,58 @@ def _extract_frequency_features(
         for feature in _FREQ_FEATURES
     ]
     return features, feature_names
+
+
+def extract_features(
+    X_raw: np.ndarray,
+    channels: Sequence[str],
+    sample_rate_hz: float,
+    *,
+    feature_set: str = "combined",
+    motion: str = "axes",
+) -> tuple[np.ndarray, list[str]]:
+
+    if feature_set not in {"time", "frequency", "combined"}:
+        raise ValueError("feature_set must be 'time', 'frequency', or 'combined'")
+    if motion not in {"axes", "axes_plus_magnitude", "magnitude_only"}:
+        raise ValueError(
+            "motion must be 'axes', 'axes_plus_magnitude', or 'magnitude_only'"
+        )
+    if not np.isscalar(sample_rate_hz) or not np.isfinite(sample_rate_hz) or sample_rate_hz <= 0:
+        raise ValueError("sample_rate_hz must be a finite positive number")
+
+    X = np.asarray(X_raw, dtype=np.float64)
+    if X.ndim != 3:
+        raise ValueError("X_raw must have shape (N, T, C)")
+    if X.shape[1] < 1 or X.shape[2] < 1:
+        raise ValueError("X_raw must have at least one time sample and channel")
+    if not np.all(np.isfinite(X)):
+        raise ValueError("X_raw contains NaN or infinity")
+
+    names = list(channels)
+    if len(names) != X.shape[2]:
+        raise ValueError("Number of channel names must match X_raw.shape[2]")
+    if any(not isinstance(name, str) or not name for name in names):
+        raise ValueError("Every channel name must be a nonempty string")
+    if len(set(names)) != len(names):
+        raise ValueError("Channel names must be unique")
+
+    signals, signal_names = _select_signals(X, names, motion)
+    feature_blocks: list[np.ndarray] = []
+    feature_names: list[str] = []
+
+    if feature_set in ("time", "combined"):
+        matrix, labels = _extract_time_features(signals, signal_names)
+        feature_blocks.append(matrix)
+        feature_names.extend(labels)
+    if feature_set in ("frequency", "combined"):
+        matrix, labels = _extract_frequency_features(
+            signals, signal_names, float(sample_rate_hz)
+        )
+        feature_blocks.append(matrix)
+        feature_names.extend(labels)
+
+    features = np.concatenate(feature_blocks, axis=1)
+    if not np.all(np.isfinite(features)):
+        raise ValueError("Feature computation produced NaN or infinity")
+    return features, feature_names
