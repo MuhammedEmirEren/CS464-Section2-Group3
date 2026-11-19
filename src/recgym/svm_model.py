@@ -129,3 +129,54 @@ class ManualFeatureSelection(TransformerMixin, BaseEstimator):
         mask = np.zeros(self.n_features_in_, dtype=bool)
         mask[self.selected_indices_] = True
         return mask
+
+def make_preprocessor(reduction="none", *, retained_variance=0.95, k=None):
+    """Standardize features, then optionally use OUR PCA or selection."""
+    if reduction == "none":
+        reducer = "passthrough"
+    elif reduction == "pca":
+        reducer = ManualPCA(retained_variance=retained_variance)
+    elif reduction == "selection":
+        if k is None:
+            raise ValueError("Choose k for feature selection, e.g. k=20")
+        reducer = ManualFeatureSelection(k=k)
+    else:
+        raise ValueError("reduction must be 'none', 'pca', or 'selection'")
+
+    return Pipeline([
+        ("scaler", StandardScaler()),
+        ("reducer", reducer),
+    ])
+
+
+def get_reduction_info(fitted_preprocessor, feature_names):
+    """Return the reduction details for the experiment results table."""
+    feature_names = list(feature_names)
+    original_count = fitted_preprocessor.named_steps["scaler"].n_features_in_
+    if len(feature_names) != original_count:
+        raise ValueError("feature_names must match training feature columns")
+
+    reducer = fitted_preprocessor.named_steps["reducer"]
+    if reducer == "passthrough":
+        return {
+            "reduction": "none",
+            "original_count": original_count,
+            "retained_count": original_count,
+            "output_names": feature_names,
+        }
+    if isinstance(reducer, ManualPCA):
+        return {
+            "reduction": "pca",
+            "original_count": original_count,
+            "retained_count": reducer.n_components_,
+            "output_names": [f"PC{i + 1}" for i in range(reducer.n_components_)],
+            "explained_variance_ratio": float(reducer.explained_variance_ratio_.sum()),
+        }
+    if isinstance(reducer, ManualFeatureSelection):
+        return {
+            "reduction": "selection",
+            "original_count": original_count,
+            "retained_count": len(reducer.selected_indices_),
+            "output_names": [feature_names[i] for i in reducer.selected_indices_],
+        }
+    raise ValueError("Unrecognized reduction method")
