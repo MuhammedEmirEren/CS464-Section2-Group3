@@ -62,3 +62,70 @@ class ManualPCA(TransformerMixin, BaseEstimator):
 
         # 6. Projection of features
         return (X - self.mean_) @ self.components_.T
+
+class ManualFeatureSelection(TransformerMixin, BaseEstimator):
+    """Filtering method is chosen as ranking each feature with a multiclass ANOVA F-score."""
+
+    def __init__(self, k=10):
+        self.k = k
+
+    def fit(self, X, y):
+        X = np.asarray(X, dtype=float)
+        y = np.asarray(y)
+        if X.ndim != 2 or len(X) < 3 or X.shape[1] < 1:
+            raise ValueError("Feature selection needs a 2D training matrix")
+        if not np.isfinite(X).all():
+            raise ValueError("Feature selection input must be finite")
+        if y.ndim != 1 or len(y) != len(X):
+            raise ValueError("Provide one training label per feature row")
+        if not isinstance(self.k, (int, np.integer)) or isinstance(self.k, (bool, np.bool_)) or not 1 <= self.k <= X.shape[1]:
+            raise ValueError("k must be an integer between 1 and the number of features")
+
+        classes = np.unique(y)
+        if len(classes) < 2 or len(X) <= len(classes):
+            raise ValueError("Need at least two classes and more rows than classes")
+
+        self.n_features_in_ = X.shape[1]
+        overall_mean = X.mean(axis=0)
+        between = np.zeros(X.shape[1])
+        within = np.zeros(X.shape[1])
+
+        # Compute ANOVA variations for EACH feature column separately
+        for label in classes:
+            group = X[y == label]
+            group_mean = group.mean(axis=0)
+            between += len(group) * (group_mean - overall_mean) ** 2
+            within += ((group - group_mean) ** 2).sum(axis=0)
+
+        # F = variance BETWEEN classes / variance WITHIN classes
+        numerator = between / (len(classes) - 1)
+        denominator = within / (len(X) - len(classes))
+        self.scores_ = np.divide(
+            numerator, denominator,
+            out=np.zeros_like(numerator), where=denominator > 0
+        )
+        # Perfectly discriminating features: no within-class variation.
+        self.scores_[(denominator == 0) & (numerator > 0)] = np.inf
+
+        # Sorting from highest score to lowest
+        ranked = np.argsort(-self.scores_, kind="stable")
+        self.selected_indices_ = np.sort(ranked[:self.k])
+        return self
+
+    def transform(self, X):
+        if not hasattr(self, "selected_indices_"):
+            raise ValueError("Call fit() on training data before transform()")
+        X = np.asarray(X, dtype=float)
+        if X.ndim != 2 or X.shape[1] != self.n_features_in_:
+            raise ValueError("Input must have the same feature columns as training")
+        if not np.isfinite(X).all():
+            raise ValueError("Feature selection input must be finite")
+        return X[:, self.selected_indices_]
+
+    def get_support(self):
+        """Boolean array indicating which original columns were selected."""
+        if not hasattr(self, "selected_indices_"):
+            raise ValueError("Call fit() first")
+        mask = np.zeros(self.n_features_in_, dtype=bool)
+        mask[self.selected_indices_] = True
+        return mask
