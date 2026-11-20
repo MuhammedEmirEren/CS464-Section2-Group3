@@ -214,3 +214,63 @@ class SVMModel:
     def reduction_info(self):
         """Describe which features or principal components were retained."""
         return get_reduction_info(self.pipeline, self.feature_names)
+
+def fit_svm(
+    data,
+    *,
+    feature_set="combined",
+    motion="axes",
+    reduction="none",
+    C=1.0,
+    gamma="scale",
+    retained_variance=0.95,
+    k=None,
+):
+    train = data["train"]
+    channels = list(data["channels"])
+    sample_rate_hz = data["config"]["data"]["sample_rate_hz"]
+
+    # Each raw window becomes one fixed-length numerical feature vector.
+    extraction_start = perf_counter()
+    F_train, feature_names = extract_features(
+        train["X_raw"],
+        channels,
+        sample_rate_hz,
+        feature_set=feature_set,
+        motion=motion,
+    )
+    extraction_seconds = perf_counter() - extraction_start
+    y_train = np.asarray(train["y"])
+
+    if y_train.ndim != 1 or len(y_train) != len(F_train):
+        raise ValueError("Training labels must match training feature rows")
+    if len(np.unique(y_train)) < 2:
+        raise ValueError("An SVM needs at least two classes in training")
+    preprocessor = make_preprocessor(
+        reduction=reduction,
+        retained_variance=retained_variance,
+        k=k,
+    )
+
+    # Kernel Trick application
+    svm = SVC(kernel="rbf", C=C, gamma=gamma)
+
+    pipeline = Pipeline([
+        *preprocessor.steps,
+        ("svm", svm),
+    ])
+    fit_start = perf_counter()
+    pipeline.fit(F_train, y_train)
+    fit_seconds = perf_counter() - fit_start
+
+    model = SVMModel(
+        pipeline=pipeline,
+        channels=channels,
+        sample_rate_hz=sample_rate_hz,
+        feature_set=feature_set,
+        motion=motion,
+        feature_names=feature_names,
+    )
+    model.extraction_seconds = extraction_seconds
+    model.fit_seconds = fit_seconds
+    return model
