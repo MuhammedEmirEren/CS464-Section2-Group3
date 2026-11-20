@@ -15,7 +15,20 @@ python -m venv .venv
 
 Run scripts with `.\.venv\Scripts\python.exe`, or activate the environment first.
 On Linux use `.venv/bin/python`. In Colab, skip venv creation and use the kernel's Python (`%pip` for installation).
-Place the complete dataset at `data/raw/RecGym.csv`; downloaded data is excluded from Git.
+Place an existing copy of `RecGym.csv` at `data/raw/RecGym.csv`. If you need the dataset, download it once from the [authors' Kaggle page](https://www.kaggle.com/datasets/zhaxidelebsz/10-gym-exercises-with-615-abstracted-features/data), or run this from PowerShell after setup:
+
+```powershell
+if (!(Test-Path -LiteralPath 'data/raw/RecGym.csv')) {
+    New-Item -ItemType Directory -Force -Path 'data/raw' | Out-Null
+    curl.exe -fL 'https://www.kaggle.com/api/v1/datasets/download/zhaxidelebsz/10-gym-exercises-with-615-abstracted-features' -o 'data/raw/RecGym.zip'
+    if ($LASTEXITCODE -ne 0) { throw 'RecGym download failed.' }
+    .\.venv\Scripts\python.exe -m zipfile -e 'data/raw/RecGym.zip' 'data/raw'
+    if ($LASTEXITCODE -ne 0) { throw 'RecGym extraction failed.' }
+    Remove-Item -LiteralPath 'data/raw/RecGym.zip'
+}
+```
+
+The CSV is excluded from Git and can be reused across all model runs. The tested CSV has SHA-256 `2031c077a57e93d6b5c39da198470cb6c9b1a3c0652ab57cfc5d6a39bfa840e9`. RecGym is distributed under CC BY 4.0. [Bian and Lukowicz, 2025](https://doi.org/10.24432/C5PW4K)
 
 ## Prepare and evaluate
 
@@ -58,6 +71,14 @@ paired = prepare_data(comparison)
 
 Windows restart at activity changes, recording boundaries, and source-row gaps. Short runs and incomplete tails are discarded; `Null` is retained.
 Inspect `class_support` when changing window lengths. Evaluation activities must be represented in training after windowing.
+
+## RBF-SVM experiments
+
+```powershell
+.\.venv\Scripts\python.exe scripts/svm_experiments.py --output outputs/svm_baseline
+```
+
+The runner tunes `C` and `gamma` on validation macro-F1 for each feature or reduction setting, then evaluates the selected models on test. `--quick` uses a single `C` and `gamma` per setting. Use `--jobs 4` to tune four settings in parallel and time the selected models one at a time. Each run writes `summary.csv` with accuracy, macro-F1, feature counts, retained variance or output feature names, and timings. The per-setting folders contain the shared test evaluation exports.
 
 ## Optional exports and reuse
 

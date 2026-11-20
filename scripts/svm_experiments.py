@@ -2,6 +2,7 @@ import argparse
 import csv
 import json
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from time import perf_counter
 
@@ -73,6 +74,8 @@ def classification_scores(y_true, y_pred):
 
 def evaluate_model(model, partition, channels):
     """Time feature extraction and SVM prediction separately."""
+    if list(channels) != model.channels:
+        raise ValueError("Sensor channels must match the training names and order")
     start = perf_counter()
     features, names = extract_features(
         partition["X_raw"],
@@ -97,17 +100,20 @@ def evaluate_model(model, partition, channels):
         **scores,
         "extraction_seconds": extraction_seconds,
         "prediction_seconds": prediction_seconds,
-        "end_to_end_ms_per_window": (
-            1000 * (extraction_seconds + prediction_seconds) / n_windows
-            if n_windows else 0.0
-        ),
+        "prediction_ms_per_window": 1000 * prediction_seconds / n_windows,
+        "end_to_end_ms_per_window": 1000 * (extraction_seconds + prediction_seconds) / n_windows,
     }
 
 
-def run_experiments(data, output_dir, *, quick=False, save_evaluation_fn=None,
+def run_experiments(data, output_dir, *, quick=False, jobs=1, save_evaluation_fn=None,
                     evaluate_partition_fn=None):
     """Select C/gamma on validation; test only after decisions are locked."""
-    output_dir = Path(output_dir)
+    if jobs < 1:
+        raise ValueError("jobs must be at least 1")
+    output_dir = ROOT / output_dir
+    summary_path = output_dir / "summary.csv"
+    if summary_path.exists():
+        raise FileExistsError(f"Choose a new output directory; {summary_path} already exists")
     output_dir.mkdir(parents=True, exist_ok=True)
     channels = list(data["channels"])
 
@@ -118,10 +124,8 @@ def run_experiments(data, output_dir, *, quick=False, save_evaluation_fn=None,
         c_values = (0.1, 1.0, 10.0)
         gamma_values = ("scale", 0.01, 0.1)
 
-    selected = []
-
     # PHASE 1: Tune every experimental arm on training/validation only.
-    for settings in experiment_settings():
+    def tune_setting(settings):
         # Some sensor subsets have fewer than 30 engineered features.
         feature_example, _ = extract_features(
             data["train"]["X_raw"][:1],
@@ -132,14 +136,13 @@ def run_experiments(data, output_dir, *, quick=False, save_evaluation_fn=None,
         )
         if settings.get("k", 0) > feature_example.shape[1]:
             print(f"Skipping {settings['name']}: not enough features")
-            continue
+            return None
 
+        fit_params = {key: value for key, value in settings.items() if key != "name"}
         best = None
         for C in c_values:
             for gamma in gamma_values:
-                model = fit_svm(data, C=C, gamma=gamma, **{
-                    key: value for key, value in settings.items() if key != "name"
-                })
+                model = fit_svm(data, C=C, gamma=gamma, **fit_params)
                 _, metrics = evaluate_model(model, data["validation"], channels)
 
                 # Primary criterion: validation macro-F1. Accuracy breaks ties.
@@ -150,20 +153,34 @@ def run_experiments(data, output_dir, *, quick=False, save_evaluation_fn=None,
                         "model": model,
                         "C": C,
                         "gamma": gamma,
+                        "fit_params": fit_params,
                         "validation": metrics,
                     }
 
-        selected.append((settings, best))
         print(
             f"{settings['name']}: validation macro-F1 "
             f"{best['validation']['macro_f1']:.4f}, "
             f"C={best['C']}, gamma={best['gamma']}"
         )
+        return settings, best
+
+    if jobs == 1:
+        selected = list(map(tune_setting, experiment_settings()))
+    else:
+        with ThreadPoolExecutor(max_workers=jobs) as pool:
+            selected = list(pool.map(tune_setting, experiment_settings()))
 
     # PHASE 2: All hyperparameters are fixed. Evaluate test partitions.
     results = []
-    for settings, choice in selected:
+    for settings, choice in filter(None, selected):
         model = choice["model"]
+        validation = choice["validation"]
+        if jobs > 1:
+            # Benchmark the chosen models one at a time after parallel tuning.
+            model = fit_svm(data, C=choice["C"], gamma=choice["gamma"], **choice["fit_params"])
+            _, validation = evaluate_model(model, data["validation"], channels)
+            if (validation["macro_f1"], validation["accuracy"]) != choice["rank"]:
+                raise RuntimeError(f"Validation results changed when refitting {settings['name']}")
         predictions, test = evaluate_model(model, data["test"], channels)
         details = model.reduction_info()
 
@@ -178,7 +195,7 @@ def run_experiments(data, output_dir, *, quick=False, save_evaluation_fn=None,
             "train_extraction_seconds": model.extraction_seconds,
             "svm_pipeline_fit_seconds": model.fit_seconds,
             **{f"validation_{key}": value
-               for key, value in choice["validation"].items()},
+               for key, value in validation.items()},
             **{f"test_{key}": value for key, value in test.items()},
         }
         results.append(result)
@@ -191,21 +208,22 @@ def run_experiments(data, output_dir, *, quick=False, save_evaluation_fn=None,
                 official_result, output_dir / settings["name"]
             )
 
-    with (output_dir / "summary.csv").open("w", newline="", encoding="utf-8") as f:
+    with summary_path.open("x", newline="", encoding="utf-8") as f:
         fieldnames = list(dict.fromkeys(key for row in results for key in row))
         writer = csv.DictWriter(f, fieldnames=fieldnames)
         writer.writeheader()
         writer.writerows(results)
 
-    print(f"Saved {len(results)} experiments to {output_dir / 'summary.csv'}")
+    print(f"Saved {len(results)} experiments to {summary_path}")
     return results
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", default="configs/baseline.yaml")
-    parser.add_argument("--output", default="results/svm")
+    parser.add_argument("--output", default="outputs/svm")
     parser.add_argument("--quick", action="store_true")
+    parser.add_argument("--jobs", type=int, default=1, help="parallel feature settings during tuning")
     args = parser.parse_args()
 
     from recgym.config import load_config
@@ -219,6 +237,7 @@ def main():
         data,
         args.output,
         quick=args.quick,
+        jobs=args.jobs,
         evaluate_partition_fn=evaluate_partition,
         save_evaluation_fn=save_evaluation,
     )

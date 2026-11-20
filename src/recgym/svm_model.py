@@ -1,7 +1,12 @@
+from time import perf_counter
+
 import numpy as np
 from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
+from sklearn.svm import SVC
+
+from .features import extract_features
 
 
 class ManualPCA(TransformerMixin, BaseEstimator):
@@ -44,7 +49,9 @@ class ManualPCA(TransformerMixin, BaseEstimator):
         else:
             ratios = eigenvalues / total_variance
             cumulative = np.cumsum(ratios)
-            number_to_keep = int(np.searchsorted(cumulative, self.retained_variance) + 1)
+            # Keep the smallest valid count even when a threshold differs by roundoff.
+            tolerance = np.finfo(ratios.dtype).eps * len(ratios)
+            number_to_keep = int(np.searchsorted(cumulative + tolerance, self.retained_variance) + 1)
 
         self.n_components_ = number_to_keep
         self.components_ = eigenvectors[:, :number_to_keep].T
@@ -86,6 +93,8 @@ class ManualFeatureSelection(TransformerMixin, BaseEstimator):
             raise ValueError("Need at least two classes and more rows than classes")
 
         self.n_features_in_ = X.shape[1]
+        # ANOVA is shift-invariant. This makes globally constant columns zero.
+        X = X - X[0]
         overall_mean = X.mean(axis=0)
         between = np.zeros(X.shape[1])
         within = np.zeros(X.shape[1])
@@ -93,9 +102,11 @@ class ManualFeatureSelection(TransformerMixin, BaseEstimator):
         # Compute ANOVA variations for EACH feature column separately
         for label in classes:
             group = X[y == label]
-            group_mean = group.mean(axis=0)
+            offsets = group - group[0]
+            mean_offset = offsets.mean(axis=0)
+            group_mean = group[0] + mean_offset
             between += len(group) * (group_mean - overall_mean) ** 2
-            within += ((group - group_mean) ** 2).sum(axis=0)
+            within += ((offsets - mean_offset) ** 2).sum(axis=0)
 
         # F = variance BETWEEN classes / variance WITHIN classes
         numerator = between / (len(classes) - 1)

@@ -102,7 +102,8 @@ def _extract_frequency_features(
     signals: np.ndarray, names: list[str], sample_rate_hz: float
 ) -> tuple[np.ndarray, list[str]]:
     n_windows, n_samples, n_signals = signals.shape
-    centered = signals - np.mean(signals, axis=1, keepdims=True)
+    # A constant offset only affects DC. This also zeros flat signals exactly.
+    centered = signals - signals[:, :1, :]
 
     spectrum = np.fft.rfft(centered, axis=1)[:, 1:, :]
     power = np.abs(spectrum) ** 2
