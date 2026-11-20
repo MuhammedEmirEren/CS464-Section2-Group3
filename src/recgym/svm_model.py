@@ -180,3 +180,37 @@ def get_reduction_info(fitted_preprocessor, feature_names):
             "output_names": [feature_names[i] for i in reducer.selected_indices_],
         }
     raise ValueError("Unrecognized reduction method")
+
+class SVMModel:
+    def __init__(self, pipeline, channels, sample_rate_hz,
+                 feature_set, motion, feature_names):
+        self.pipeline = pipeline
+        self.channels = list(channels)
+        self.sample_rate_hz = sample_rate_hz
+        self.feature_set = feature_set
+        self.motion = motion
+        self.feature_names = list(feature_names)
+
+    def predict(self, X_raw, *, channels):
+        """Predict one integer activity label for each raw sensor window."""
+        if list(channels) != self.channels:
+            raise ValueError(
+                "Sensor channels must match the training names and order. "
+                f"Expected {self.channels}, received {list(channels)}."
+            )
+
+        features, feature_names = extract_features(
+            X_raw,
+            channels,
+            self.sample_rate_hz,
+            feature_set=self.feature_set,
+            motion=self.motion,
+        )
+        if feature_names != self.feature_names:
+            raise ValueError("Extracted feature columns differ from training")
+
+        return self.pipeline.predict(features)
+
+    def reduction_info(self):
+        """Describe which features or principal components were retained."""
+        return get_reduction_info(self.pipeline, self.feature_names)
