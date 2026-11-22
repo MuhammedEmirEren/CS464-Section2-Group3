@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "recgym-project"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["numpy", "pandas", "scikit-learn", "matplotlib", "PyYAML"]
+dependencies = ["numpy", "pandas", "scikit-learn", "matplotlib", "PyYAML", "torch"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
