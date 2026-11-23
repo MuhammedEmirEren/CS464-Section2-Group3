@@ -53,11 +53,13 @@ def train_one_epoch(
     criterion,
     device,
     max_batches=None,
+    augmenter=None,
 ):
     """
     Train a model for one epoch.
 
     max_batches is optional and is used for quick testing.
+    augmenter (recgym.augmentation.Augmenter) is applied to training batches only.
     """
 
     model.train()
@@ -73,6 +75,10 @@ def train_one_epoch(
         # Move the batch to CPU or GPU
         X = X.to(device, non_blocking=True)
         y = y.to(device, non_blocking=True)
+
+        # Training-only augmentation (validation/test never pass through here)
+        if augmenter is not None:
+            X = augmenter(X)
 
         # Reset gradients from the previous batch
         optimizer.zero_grad(set_to_none=True)
@@ -152,6 +158,45 @@ def evaluate_one_epoch(model, loader, criterion, device):
     return average_loss, predictions
 
 
+@torch.no_grad()
+def predict(model, X, device, batch_size=256):
+    """
+    Predict class IDs for a NumPy array (windows, timesteps, channels).
+
+    Predictions keep the row order of X, so they align with the partition's
+    labels and metadata. Use with corrupted partitions from recgym.corruption.
+    """
+
+    model.eval()
+
+    X = np.asarray(X, dtype=np.float32)
+    if X.ndim != 3 or len(X) == 0:
+        raise ValueError("predict expects a nonempty (windows, timesteps, channels) array.")
+
+    predictions = []
+    for start in range(0, len(X), batch_size):
+        batch = torch.from_numpy(
+            np.ascontiguousarray(X[start:start + batch_size])
+        ).to(device, non_blocking=True)
+        predictions.append(model(batch).argmax(dim=1).cpu().numpy())
+
+    return np.concatenate(predictions)
+
+
+def class_weights_from_data(data):
+    """
+    Inverse-frequency class weights from the training partition.
+
+    Classes absent from training get weight 0. Mean weight over present
+    classes is 1, so the loss scale stays comparable to unweighted training.
+    """
+
+    counts = np.bincount(data["train"]["y"], minlength=len(data["classes"])).astype(np.float64)
+    weights = np.zeros_like(counts)
+    present = counts > 0
+    weights[present] = counts[present].sum() / (present.sum() * counts[present])
+    return torch.tensor(weights, dtype=torch.float32)
+
 
 def fit_model(
     model,
@@ -162,17 +207,31 @@ def fit_model(
     patience=5,
     learning_rate=0.001,
     checkpoint_path=None,
+    augmenter=None,
+    class_weights=None,
+    weight_decay=0.0,
 ):
     """
-    Train a recurrent model and select the best epoch
+    Train a deep model (LSTM, GRU, or CNN) and select the best epoch
     using validation macro-F1.
+
+    augmenter: optional recgym.augmentation.Augmenter for training batches.
+    class_weights: optional (num_classes,) tensor for weighted cross-entropy,
+        e.g. class_weights_from_data(data). Validation loss stays unweighted.
+    weight_decay: L2 regularization strength for Adam.
     """
 
     criterion = torch.nn.CrossEntropyLoss()
+    train_criterion = criterion
+    if class_weights is not None:
+        train_criterion = torch.nn.CrossEntropyLoss(
+            weight=torch.as_tensor(class_weights, dtype=torch.float32).to(device)
+        )
 
     optimizer = torch.optim.Adam(
         model.parameters(),
         lr=learning_rate,
+        weight_decay=weight_decay,
     )
 
     best_f1 = -float("inf")
@@ -189,8 +248,9 @@ def fit_model(
             model,
             loaders["train"],
             optimizer,
-            criterion,
+            train_criterion,
             device,
+            augmenter=augmenter,
         )
 
         # Evaluate on validation data
@@ -268,6 +328,10 @@ def fit_model(
             "best_validation_macro_f1": best_f1,
             "channels": list(data["channels"]),
             "classes": list(data["classes"]),
+            "model_hparams": getattr(model, "hparams", None),
+            "augmentation": augmenter.describe() if augmenter is not None else None,
+            "class_weighted": class_weights is not None,
+            "weight_decay": weight_decay,
         }, checkpoint_path)
 
         print(f"Checkpoint saved: {checkpoint_path}")

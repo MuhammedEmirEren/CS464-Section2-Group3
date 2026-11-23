@@ -80,6 +80,42 @@ Inspect `class_support` when changing window lengths. Evaluation activities must
 
 The runner tunes `C` and `gamma` on validation macro-F1 for each feature or reduction setting, then evaluates the selected models on test. `--quick` uses a single `C` and `gamma` per setting. Use `--jobs 4` to tune four settings in parallel and time the selected models one at a time. Each run writes `summary.csv` with accuracy, macro-F1, feature counts, retained variance or output feature names, and timings. The per-setting folders contain the shared test evaluation exports.
 
+## 1D CNN experiments
+
+Run the modes in this order; later modes read earlier results from `outputs/cnn/`:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/cnn_experiments.py --mode tune          # architecture + training grid, top 3 confirmed with 3 seeds
+.\.venv\Scripts\python.exe scripts/cnn_experiments.py --mode augmentation  # none / each augmentation / all / strong noise, 3 seeds
+.\.venv\Scripts\python.exe scripts/cnn_experiments.py --mode robustness    # trained models on noisy / missing-sensor test data
+.\.venv\Scripts\python.exe scripts/cnn_experiments.py --mode window        # 2, 3, 4, 6, 8 s windows (stride = half window)
+.\.venv\Scripts\python.exe scripts/cnn_experiments.py --mode final         # no augmentation vs best augmentation on test
+.\.venv\Scripts\python.exe scripts/test_cnn.py                             # fast synthetic checks, no dataset needed
+```
+
+Selection always uses validation macro-F1; test metrics are reported for fixed settings only. Training is deterministic for a given seed, including on CUDA. `--quick` (2 epochs, 1 seed, reduced grids) checks the plumbing in a few minutes. `--config` runs the same experiments for another placement or sensor set. Each run folder holds `checkpoint.pt`, `history.csv`, and shared evaluation exports; each mode writes `runs.csv` and `summary.csv` (mean and std over seeds). Robustness also writes `macro_f1_table.csv` and `noise_curve.png`; final writes `per_class_mean.csv` and confusion matrices summed over seeds.
+
+### Reusing the CNN, augmentation, and corruption
+
+The modules work with any prepared data and any model taking `(batch, timesteps, channels)`, including the LSTM and GRU:
+
+```python
+from recgym.augmentation import Augmenter
+from recgym.cnn_model import build_cnn
+from recgym.corruption import corrupt_partition
+from recgym.recurrent_training import create_dataloaders, fit_model, predict
+
+model = build_cnn(data, filters=(64, 128, 128, 256), kernel_size=5).to(device)  # channels from data
+augmenter = Augmenter({"jitter": {}, "channel_dropout": {"rate": 0.2}}, seed=42, device=device.type)
+fit_model(model, data, create_dataloaders(data), device, augmenter=augmenter)   # training batches only
+
+noisy = corrupt_partition(data, "test", noise_sigma=0.5, seed=0)                # identical for every model
+result = evaluate_partition(noisy, predict(model, noisy["test"]["X"], device), "test")
+missing = corrupt_partition(data, "test", dropped=["gyroscope"])                # or "accelerometer", "capacitance", "G_x", ...
+```
+
+Training augmentation (`augmentation.py`) and test-time corruption (`corruption.py`) are deliberately separate. Augmentation draws fresh random changes for every training batch: Gaussian noise, jitter (a time shift of up to ±2 samples), per-channel amplitude scaling, and channel dropout, each applied to a window with probability 0.5 by default. Corruption is fixed by its seed and is defined in training standard deviations. A dropped channel is set to the training mean. `corrupt_partition` also rebuilds `X_raw`, so the SVM can be evaluated under the same conditions. `fit_model` accepts `augmenter`, `class_weights` (see `class_weights_from_data`), and `weight_decay`; all default to the previous behaviour.
+
 ## Optional exports and reuse
 
 ```python
