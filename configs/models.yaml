@@ -1,0 +1,22 @@
+# Shared model settings for the cross-model sensor experiments (Person 5).
+# Deep models use the progress report's Table 13 defaults. The SVM selects
+# C and gamma on each setting's validation set from the grids below.
+# Runs are stored per settings hash, so editing a block starts fresh runs
+# for that model instead of mixing old and new results.
+svm:
+  feature_set: combined
+  motion: axes_plus_magnitude
+  C_grid: [0.1, 1.0, 10.0]
+  gamma_grid: [scale, 0.01, 0.1]
+cnn:
+  model: {filters: [64, 128, 128], kernel_size: 5, dropout: 0.3}
+  train: {learning_rate: 0.001, weight_decay: 0.0, class_weights: false,
+          batch_size: 64, epochs: 50, patience: 8}
+lstm:
+  model: {hidden_size: 64, num_layers: 2, dropout: 0.2}
+  train: {learning_rate: 0.001, weight_decay: 0.0, class_weights: false,
+          batch_size: 64, epochs: 30, patience: 5}
+gru:
+  model: {hidden_size: 64, num_layers: 2, dropout: 0.2}
+  train: {learning_rate: 0.001, weight_decay: 0.0, class_weights: false,
+          batch_size: 64, epochs: 30, patience: 5}
