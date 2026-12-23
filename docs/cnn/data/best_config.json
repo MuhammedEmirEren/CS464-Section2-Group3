@@ -1,0 +1,81 @@
+{
+  "model": {
+    "filters": [
+      32,
+      64,
+      64
+    ],
+    "kernel_size": 3,
+    "dropout": 0.5
+  },
+  "train": {
+    "learning_rate": 0.001,
+    "weight_decay": 0.0,
+    "class_weights": false
+  },
+  "validation_macro_f1_mean": 0.9696197487691197,
+  "validation_macro_f1_std": 0.0007724431703973166,
+  "seeds": [
+    42,
+    43,
+    44
+  ],
+  "candidates": [
+    {
+      "model": {
+        "filters": [
+          32,
+          64,
+          64
+        ],
+        "kernel_size": 3,
+        "dropout": 0.5
+      },
+      "train": {
+        "learning_rate": 0.001,
+        "weight_decay": 0.0,
+        "class_weights": false
+      },
+      "val_macro_f1_mean": 0.9696197487691197,
+      "val_macro_f1_std": 0.0007724431703973166
+    },
+    {
+      "model": {
+        "filters": [
+          64,
+          128,
+          128
+        ],
+        "kernel_size": 5,
+        "dropout": 0.5
+      },
+      "train": {
+        "learning_rate": 0.001,
+        "weight_decay": 0.0,
+        "class_weights": false
+      },
+      "val_macro_f1_mean": 0.9662674739837912,
+      "val_macro_f1_std": 0.0027668163249910385
+    },
+    {
+      "model": {
+        "filters": [
+          64,
+          128,
+          128,
+          256
+        ],
+        "kernel_size": 7,
+        "dropout": 0.5
+      },
+      "train": {
+        "learning_rate": 0.001,
+        "weight_decay": 0.0,
+        "class_weights": false
+      },
+      "val_macro_f1_mean": 0.9551185675246656,
+      "val_macro_f1_std": 0.015619665493128675
+    }
+  ],
+  "config": "configs/baseline.yaml"
+}
