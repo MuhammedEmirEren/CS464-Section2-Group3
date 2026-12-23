@@ -95,6 +95,14 @@ Run the modes in this order; later modes read earlier results from `outputs/cnn/
 
 Selection always uses validation macro-F1; test metrics are reported for fixed settings only. Training is deterministic for a given seed, including on CUDA. `--quick` (2 epochs, 1 seed, reduced grids) checks the plumbing in a few minutes. `--config` runs the same experiments for another placement or sensor set. Each run folder holds `checkpoint.pt`, `history.csv`, and shared evaluation exports; each mode writes `runs.csv` and `summary.csv` (mean and std over seeds). Robustness also writes `macro_f1_table.csv` and `noise_curve.png`; final writes `per_class_mean.csv` and confusion matrices summed over seeds.
 
+### CNN results
+
+The results of every CNN experiment are written up in [`docs/cnn/`](docs/cnn/README.md). This covers all five modes above and the CNN part of the sensor experiments. [`docs/cnn/MASTER_RESULTS.md`](docs/cnn/MASTER_RESULTS.md) lists every configuration with all of its results in one table. After rerunning the experiments, rebuild that table and its seed-level CSV:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/build_cnn_master_table.py
+```
+
 ### Reusing the CNN, augmentation, and corruption
 
 The modules work with any prepared data and any model taking `(batch, timesteps, channels)`, including the LSTM and GRU:
